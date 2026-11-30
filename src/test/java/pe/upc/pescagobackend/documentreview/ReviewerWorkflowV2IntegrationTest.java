@@ -95,6 +95,36 @@ class ReviewerWorkflowV2IntegrationTest {
     }
 
     @Test
+    void reviewerSeesCarrierNameAndRegisteredPlate() throws Exception {
+        var carrier = support.newCarrier();
+        Long vehicleId = support.newVehicle(carrier.carrierId());
+        Long id = upload(carrier, "SOAT", vehicleId);
+        String plate = vehicleRepository.findById(vehicleId).orElseThrow().getPlate();
+
+        var items = queueItems("PENDING_REVIEW");
+        JsonNode item = null;
+        for (var candidate : items) {
+            if (candidate.get("id").asLong() == id) {
+                item = candidate;
+            }
+        }
+        assertThat(item).isNotNull();
+        assertThat(item.get("vehiclePlate").asText()).isEqualTo(plate);
+
+        mockMvc.perform(get(REVIEW + "/documents/" + id).header("Authorization", "Bearer " + reviewerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.carrierName").value("Transportes Test"))
+                .andExpect(jsonPath("$.vehiclePlate").value(plate))
+                .andExpect(jsonPath("$.document.id").value(id))
+                .andExpect(jsonPath("$.document.status").value("PENDING_REVIEW"));
+
+        mockMvc.perform(get(REVIEW + "/documents/" + id).header("Authorization", "Bearer " + carrier.token()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get(REVIEW + "/documents/999999").header("Authorization", "Bearer " + reviewerToken))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void queueRejectsInvalidPaging() throws Exception {
         mockMvc.perform(get(REVIEW + "/documents").param("size", "500").header("Authorization", "Bearer " + reviewerToken))
                 .andExpect(status().isBadRequest());
