@@ -8,7 +8,8 @@ public enum DocumentAction {
     FIELDS_CORRECTED,
     REVIEW_APPROVED,
     REVIEW_OBSERVED,
-    REVIEW_REJECTED;
+    REVIEW_REJECTED,
+    SUPERSEDED;
 
     public static DocumentAction fromDecision(ReviewDecisionType decision) {
         return switch (decision) {

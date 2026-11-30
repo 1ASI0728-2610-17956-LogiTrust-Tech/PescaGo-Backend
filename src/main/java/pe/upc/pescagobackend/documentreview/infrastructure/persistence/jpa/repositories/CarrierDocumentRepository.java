@@ -21,6 +21,13 @@ public interface CarrierDocumentRepository extends JpaRepository<CarrierDocument
 
     long countByStatus(DocumentStatus status);
 
+    /** Open older versions of the same slot, to supersede them when a newer version is uploaded. */
+    List<CarrierDocument> findByCarrierIdAndDocumentTypeAndVehicleIdAndStatusIn(
+            Long carrierId, DocumentType documentType, Long vehicleId, Collection<DocumentStatus> statuses);
+
+    List<CarrierDocument> findByCarrierIdAndDocumentTypeAndVehicleIdIsNullAndStatusIn(
+            Long carrierId, DocumentType documentType, Collection<DocumentStatus> statuses);
+
     List<CarrierDocument> findByCarrierIdIn(Collection<Long> carrierIds);
 
     /** Latest version for vehicle-bound types (SOAT, tarjeta de propiedad, habilitación sanitaria). */
