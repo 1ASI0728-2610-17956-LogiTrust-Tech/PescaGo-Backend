@@ -8,6 +8,7 @@ import pe.upc.pescagobackend.documentreview.domain.model.aggregates.CarrierDocum
 import pe.upc.pescagobackend.documentreview.domain.model.enums.DocumentStatus;
 import pe.upc.pescagobackend.documentreview.domain.model.enums.DocumentType;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -17,6 +18,10 @@ public interface CarrierDocumentRepository extends JpaRepository<CarrierDocument
     List<CarrierDocument> findByCarrierIdOrderByCreatedAtDesc(Long carrierId);
 
     Page<CarrierDocument> findByStatus(DocumentStatus status, Pageable pageable);
+
+    long countByStatus(DocumentStatus status);
+
+    List<CarrierDocument> findByCarrierIdIn(Collection<Long> carrierIds);
 
     /** Latest version for vehicle-bound types (SOAT, tarjeta de propiedad, habilitación sanitaria). */
     Optional<CarrierDocument> findTopByCarrierIdAndDocumentTypeAndVehicleIdOrderByDocumentVersionDesc(

@@ -2,23 +2,19 @@ package pe.upc.pescagobackend.documentreview.application.internal.queryservices;
 
 import org.springframework.stereotype.Service;
 import pe.upc.pescagobackend.documentreview.application.internal.outboundservices.storage.DocumentStoragePort;
+import pe.upc.pescagobackend.documentreview.application.internal.status.LatestDocumentVersions;
 import pe.upc.pescagobackend.documentreview.domain.exceptions.DocumentNotFoundException;
 import pe.upc.pescagobackend.documentreview.domain.model.aggregates.CarrierDocument;
-import pe.upc.pescagobackend.documentreview.domain.model.enums.DocumentType;
 import pe.upc.pescagobackend.documentreview.infrastructure.persistence.jpa.repositories.CarrierDocumentRepository;
 
 import java.util.Comparator;
 import java.util.Date;
-import java.util.LinkedHashMap;
 import java.util.List;
 
 @Service
 public class CarrierDocumentQueryService {
 
     public record DocumentFile(String filename, String contentType, byte[] content) {
-    }
-
-    private record Slot(DocumentType type, Long vehicleId) {
     }
 
     private final CarrierDocumentRepository documentRepository;
@@ -38,12 +34,7 @@ public class CarrierDocumentQueryService {
         if (includeHistory) {
             return all.stream().sorted(newestFirst).toList();
         }
-        var latestBySlot = new LinkedHashMap<Slot, CarrierDocument>();
-        for (var document : all) {
-            latestBySlot.merge(new Slot(document.getDocumentType(), document.getVehicleId()), document,
-                    (current, candidate) -> candidate.getDocumentVersion() > current.getDocumentVersion() ? candidate : current);
-        }
-        return latestBySlot.values().stream().sorted(newestFirst).toList();
+        return LatestDocumentVersions.of(all).stream().sorted(newestFirst).toList();
     }
 
     /** carrierId == null means a reviewer (can read any document). */
