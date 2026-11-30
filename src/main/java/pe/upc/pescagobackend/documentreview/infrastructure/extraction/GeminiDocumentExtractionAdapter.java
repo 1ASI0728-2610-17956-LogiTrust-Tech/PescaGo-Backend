@@ -11,7 +11,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClient;
 import pe.upc.pescagobackend.documentreview.application.internal.outboundservices.extraction.DocumentExtractionException;
 import pe.upc.pescagobackend.documentreview.application.internal.outboundservices.extraction.DocumentExtractionPort;
@@ -20,6 +20,7 @@ import pe.upc.pescagobackend.documentreview.domain.model.enums.DocumentType;
 import pe.upc.pescagobackend.documentreview.domain.model.valueobjects.ExtractedField;
 import pe.upc.pescagobackend.documentreview.domain.model.valueobjects.ExtractionMetadata;
 
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -55,6 +56,7 @@ public class GeminiDocumentExtractionAdapter implements DocumentExtractionPort {
     private final ObjectMapper objectMapper;
     private final URI endpoint;
     private final String model;
+    private final String thinkingLevel;
 
     @Autowired
     public GeminiDocumentExtractionAdapter(
@@ -63,13 +65,20 @@ public class GeminiDocumentExtractionAdapter implements DocumentExtractionPort {
             @Value("${pescago.extraction.gemini.api-key:}") String apiKey,
             @Value("${pescago.extraction.gemini.model:gemini-3.8-flash}") String model,
             @Value("${pescago.extraction.gemini.base-url:https://generativelanguage.googleapis.com}") String baseUrl,
-            @Value("${pescago.extraction.timeout-ms:30000}") int timeoutMs
+            @Value("${pescago.extraction.gemini.thinking-level:low}") String thinkingLevel,
+            @Value("${pescago.extraction.timeout-ms:90000}") int timeoutMs
     ) {
-        this(buildClient(restClientBuilder, apiKey, timeoutMs), objectMapper, apiKey, model, baseUrl);
+        this(buildClient(restClientBuilder, apiKey, timeoutMs), objectMapper, apiKey, model, baseUrl, thinkingLevel);
     }
 
     /** Visible for tests (MockRestServiceServer-bound client). */
     GeminiDocumentExtractionAdapter(RestClient restClient, ObjectMapper objectMapper, String apiKey, String model, String baseUrl) {
+        this(restClient, objectMapper, apiKey, model, baseUrl, "low");
+    }
+
+    /** Visible for tests. A blank thinking level omits thinkingConfig (the model's default reasoning is used). */
+    GeminiDocumentExtractionAdapter(RestClient restClient, ObjectMapper objectMapper, String apiKey, String model,
+                                    String baseUrl, String thinkingLevel) {
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalStateException("AI_EXTRACTION_PROVIDER=gemini requires GEMINI_API_KEY.");
         }
@@ -79,8 +88,21 @@ public class GeminiDocumentExtractionAdapter implements DocumentExtractionPort {
         this.restClient = restClient;
         this.objectMapper = objectMapper;
         this.model = model;
+        this.thinkingLevel = normalizeThinkingLevel(thinkingLevel);
         this.endpoint = URI.create(baseUrl.trim().replaceAll("/+$", "") + "/v1beta/models/" + model + ":generateContent");
-        log.info("Document extraction: Gemini model '{}'.", model);
+        log.info("Document extraction: Gemini model '{}' (thinking level: {}).", model,
+                this.thinkingLevel == null ? "model default" : this.thinkingLevel);
+    }
+
+    private static String normalizeThinkingLevel(String level) {
+        if (level == null || level.isBlank()) {
+            return null;
+        }
+        var normalized = level.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!normalized.matches("MINIMAL|LOW|MEDIUM|HIGH")) {
+            throw new IllegalStateException("GEMINI_THINKING_LEVEL must be minimal, low, medium, high or empty.");
+        }
+        return normalized;
     }
 
     static RestClient.Builder applyAuthHeader(RestClient.Builder builder, String apiKey) {
@@ -110,11 +132,23 @@ public class GeminiDocumentExtractionAdapter implements DocumentExtractionPort {
                                 UNAVAILABLE + " (HTTP " + response.getStatusCode().value() + ")");
                     })
                     .body(String.class);
-        } catch (ResourceAccessException timeoutOrNetwork) {
-            throw new DocumentExtractionException(ENGINE, model, UNAVAILABLE + " (tiempo de espera agotado)", timeoutOrNetwork);
+        } catch (RestClientException timeoutOrNetwork) {
+            // A read timeout can surface while the headers are parsed, so Spring may wrap it in a plain
+            // RestClientException instead of ResourceAccessException: handle the whole family here.
+            var reason = causedByTimeout(timeoutOrNetwork) ? " (tiempo de espera agotado)" : " (error de conexión)";
+            throw new DocumentExtractionException(ENGINE, model, UNAVAILABLE + reason, timeoutOrNetwork);
         }
         long elapsedMs = (System.nanoTime() - started) / 1_000_000;
         return parseResponse(documentType, responseBody, elapsedMs);
+    }
+
+    private static boolean causedByTimeout(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof SocketTimeoutException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ------------------------------------------------------------------ request
@@ -125,9 +159,14 @@ public class GeminiDocumentExtractionAdapter implements DocumentExtractionPort {
                 "data", Base64.getEncoder().encodeToString(content)));
         var textPart = Map.of("text", prompt(documentType));
 
-        var generationConfig = Map.of("responseFormat", Map.of("text", Map.of(
+        var generationConfig = new LinkedHashMap<String, Object>();
+        generationConfig.put("responseFormat", Map.of("text", Map.of(
                 "mimeType", "APPLICATION_JSON",
                 "schema", schema(documentType))));
+        if (thinkingLevel != null) {
+            // Reading fields needs little reasoning; a low level keeps latency well under the timeout.
+            generationConfig.put("thinkingConfig", Map.of("thinkingLevel", thinkingLevel));
+        }
 
         var request = new LinkedHashMap<String, Object>();
         request.put("contents", List.of(Map.of("role", "user", "parts", List.of(filePart, textPart))));

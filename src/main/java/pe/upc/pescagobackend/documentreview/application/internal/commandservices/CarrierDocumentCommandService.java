@@ -51,6 +51,8 @@ public class CarrierDocumentCommandService {
 
     private static final Logger log = LoggerFactory.getLogger(CarrierDocumentCommandService.class);
     private static final int MAX_FILENAME_LENGTH = 255;
+    static final String UNEXPECTED_EXTRACTION_ERROR =
+            "No se pudo analizar el documento. Vuelve a subirlo más tarde.";
 
     private final CarrierDocumentRepository documentRepository;
     private final VehicleRepository vehicleRepository;
@@ -153,6 +155,13 @@ public class CarrierDocumentCommandService {
             log.warn("Document {} could not be read by engine {}.", document.getId(), failure.getEngine());
             document.recordExtractionFailure(ExtractionMetadata.failure(
                     failure.getEngine(), failure.getModel(), elapsedMs, failure.getMessage()));
+        } catch (RuntimeException unexpected) {
+            // An adapter bug or an unforeseen client error must not leave the document stuck in UPLOADED
+            // with a 500: it is recorded as unreadable so the carrier can upload it again.
+            long elapsedMs = (System.nanoTime() - started) / 1_000_000;
+            log.error("Document {} extraction failed unexpectedly ({}).", document.getId(), unexpected.getClass().getName());
+            document.recordExtractionFailure(ExtractionMetadata.failure(
+                    "unknown", null, elapsedMs, UNEXPECTED_EXTRACTION_ERROR));
         }
     }
 

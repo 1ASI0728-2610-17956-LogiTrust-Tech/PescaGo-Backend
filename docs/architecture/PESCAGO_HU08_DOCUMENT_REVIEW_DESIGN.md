@@ -110,9 +110,10 @@ Cualquier otra transición lanza `InvalidDocumentTransitionException` (HTTP 409)
 
 ### Extracción con Gemini (paso 4)
 
-- Endpoint `v1beta/models/{GEMINI_MODEL}:generateContent` (por defecto `gemini-3.8-flash`), cabecera `x-goog-api-key`, archivo en `inline_data` y salida con `generationConfig.responseFormat.text` (JSON schema).
+- Endpoint `v1beta/models/{GEMINI_MODEL}:generateContent` (por defecto `gemini-3.8-flash`), cabecera `x-goog-api-key`, archivo en `inline_data` y salida con `generationConfig.responseFormat.text` (JSON schema) y `thinkingConfig.thinkingLevel` (`GEMINI_THINKING_LEVEL`, por defecto `low`: leer campos requiere poco razonamiento y así la latencia queda lejos del timeout).
 - La respuesta se valida: se descartan claves desconocidas o duplicadas, la confianza se acota a [0, 1] y los valores se recortan. `legible=false` → `ILLEGIBLE` con el motivo.
-- Errores del proveedor (429/5xx/timeout) → `ILLEGIBLE` con «servicio de IA no disponible»; el transportista vuelve a subir.
+- Errores del proveedor (429/5xx/timeout/red) → `ILLEGIBLE` con «servicio de IA no disponible»; el transportista vuelve a subir.
+- Cualquier otro error inesperado del extractor también deja el documento en `ILLEGIBLE` (motor `unknown`); nunca un 500 ni un documento atascado en `UPLOADED`.
 - El prompt pide tratar el texto del documento como dato (mitigación de prompt injection).
 - **Privacidad:** en la capa gratuita de Gemini, Google puede usar el contenido para mejorar sus productos y personas pueden revisarlo. Para pruebas usar documentos ficticios; para el piloto con transportistas reales, usar un proyecto con facturación activa (servicio de pago) o pedir consentimiento explícito.
 
@@ -146,7 +147,7 @@ Tablas: `carrier_documents`, `carrier_document_fields`, `carrier_document_observ
 |----------|-----|
 | `REVIEWER_EMAIL`, `REVIEWER_PASSWORD` | Crear o asegurar el usuario revisor al arrancar |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `SUPABASE_BUCKET` (default `carrier-documents`) | Almacenamiento |
-| `AI_EXTRACTION_PROVIDER` (`gemini` \| `fake`), `GEMINI_API_KEY`, `GEMINI_MODEL` (default `gemini-3.8-flash`), `AI_EXTRACTION_TIMEOUT_MS` (default 30000) | Extracción |
+| `AI_EXTRACTION_PROVIDER` (`gemini` \| `fake`), `GEMINI_API_KEY`, `GEMINI_MODEL` (default `gemini-3.8-flash`), `GEMINI_THINKING_LEVEL` (default `low`; vacío = valor del modelo), `AI_EXTRACTION_TIMEOUT_MS` (default 90000) | Extracción |
 | `DOCUMENTS_MAX_SIZE_MB` (default 5) | Límite de subida |
 | `STORAGE_PROVIDER` (`memory` \| `supabase`) | `memory` solo para local y pruebas; en Render debe ser `supabase` |
 
