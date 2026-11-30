@@ -80,6 +80,56 @@ class CarrierDocumentExtractionScenariosIntegrationTest {
     }
 
     @Test
+    void expiredSoatWithMatchingPlateOnlyReportsExpiry() throws Exception {
+        var carrier = support.newCarrier();
+        var vehicleId = support.newVehicle(carrier.carrierId());
+        var plate = vehicleRepository.findById(vehicleId).orElseThrow().getPlate();
+        when(extractionPort.extract(any(), any(), any())).thenReturn(new DocumentExtractionResult(
+                List.of(
+                        new ExtractedField("plate", plate.toLowerCase(), 0.97),
+                        new ExtractedField("policyNumber", "POL-123", 0.95),
+                        new ExtractedField("insurer", "Rimac", 0.95),
+                        new ExtractedField("validFrom", "2024-01-01", 0.95),
+                        new ExtractedField("validTo", "2025-01-01", 0.95)),
+                ExtractionMetadata.success("gemini", "test-model", 900L)));
+
+        mockMvc.perform(multipart(URL).file(pdf("soat.pdf")).param("documentType", "SOAT")
+                        .param("vehicleId", vehicleId.toString())
+                        .header("Authorization", "Bearer " + carrier.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PENDING_REVIEW"))
+                .andExpect(jsonPath("$.expiresAt").value("2025-01-01"))
+                .andExpect(jsonPath("$.observations", hasSize(1)))
+                .andExpect(jsonPath("$.observations[0].code").value("EXPIRED"));
+    }
+
+    @Test
+    void wrongDocumentTypeSurvivesFieldCorrections() throws Exception {
+        when(extractionPort.extract(any(), any(), any())).thenReturn(new DocumentExtractionResult(
+                List.of(
+                        new ExtractedField("licenseNumber", "Q1", 0.9),
+                        new ExtractedField("holderName", "Ana", 0.9),
+                        new ExtractedField("category", "A-I", 0.9),
+                        new ExtractedField("validTo", "2030-01-01", 0.9)),
+                ExtractionMetadata.success("gemini", "test-model", 800L),
+                false));
+        var carrier = support.newCarrier();
+
+        var json = mockMvc.perform(multipart(URL).file(pdf("dni.pdf")).param("documentType", "DRIVER_LICENSE")
+                        .header("Authorization", "Bearer " + carrier.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.observations[0].code").value("WRONG_DOCUMENT_TYPE"))
+                .andReturn().getResponse().getContentAsString();
+        Long id = objectMapper.readTree(json).get("id").asLong();
+
+        mockMvc.perform(put(URL + "/" + id + "/fields").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fields\":{\"category\":\"A-IIa\"}}")
+                        .header("Authorization", "Bearer " + carrier.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.observations[?(@.code=='WRONG_DOCUMENT_TYPE')]", hasSize(1)));
+    }
+
+    @Test
     void missingFieldBecomesObservationAndDisappearsAfterCorrection() throws Exception {
         when(extractionPort.extract(any(), any(), any())).thenReturn(new DocumentExtractionResult(
                 List.of(

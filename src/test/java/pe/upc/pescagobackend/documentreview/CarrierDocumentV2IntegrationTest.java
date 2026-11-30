@@ -91,7 +91,10 @@ class CarrierDocumentV2IntegrationTest {
                 .andExpect(jsonPath("$.contentType").value("application/pdf"))
                 .andExpect(jsonPath("$.originalFilename").value("mi soat.pdf"))
                 .andExpect(jsonPath("$.fields", hasSize(5)))
-                .andExpect(jsonPath("$.observations", hasSize(0)))
+                // the fake extractor always reads plate ABC-123, so the rules flag it against the fleet plate
+                .andExpect(jsonPath("$.observations", hasSize(1)))
+                .andExpect(jsonPath("$.observations[0].code").value("PLATE_MISMATCH"))
+                .andExpect(jsonPath("$.observations[0].severity").value("BLOCKING"))
                 .andExpect(jsonPath("$.extraction.engine").value("fake"))
                 .andExpect(jsonPath("$.decision").value(nullValue()))
                 .andExpect(jsonPath("$.storageKey").doesNotExist())

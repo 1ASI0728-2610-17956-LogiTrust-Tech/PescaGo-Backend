@@ -26,7 +26,7 @@ public class FakeDocumentExtractionAdapter implements DocumentExtractionPort {
 
     public static final String ENGINE = "fake";
     public static final String MODEL = "fake-v1";
-    private static final double CONFIDENCE = 0.50;
+    private static final double CONFIDENCE = 0.95;
     private static final Logger log = LoggerFactory.getLogger(FakeDocumentExtractionAdapter.class);
 
     private final Clock clock;

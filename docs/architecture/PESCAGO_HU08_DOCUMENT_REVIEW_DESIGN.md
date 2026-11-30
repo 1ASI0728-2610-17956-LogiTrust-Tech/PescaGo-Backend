@@ -102,7 +102,19 @@ Cualquier otra transición lanza `InvalidDocumentTransitionException` (HTTP 409)
 | `PLATE_MISMATCH` | BLOCKING | La placa extraída no coincide con la del vehículo asociado (normalizada con `FleetPlateRules`). |
 | `INVALID_PLATE_FORMAT` | WARNING | La placa no pasa `FleetPlateRules`. |
 | `LOW_CONFIDENCE` | WARNING | La confianza del campo es menor a 0,70. |
-| `NAME_MISMATCH` | INFO | El titular no coincide con el nombre del transportista. |
+| `NAME_MISMATCH` | INFO | El titular de la tarjeta de propiedad no se parece al nombre registrado del transportista. |
+| `INVALID_DATE` | BLOCKING | Una fecha no se puede leer como `yyyy-MM-dd` ni como `dd/MM/yyyy`. |
+| `WRONG_DOCUMENT_TYPE` | BLOCKING | La IA indica que el archivo no es del tipo declarado. No desaparece corrigiendo campos: hay que subir el archivo correcto. |
+
+«Hoy» se calcula en `America/Lima` (Render corre en UTC). `EXPIRES_SOON` usa una ventana de 30 días; `LOW_CONFIDENCE`, un umbral de 0,70, y no se aplica a valores corregidos por el transportista.
+
+### Extracción con Gemini (paso 4)
+
+- Endpoint `v1beta/models/{GEMINI_MODEL}:generateContent` (por defecto `gemini-3.8-flash`), cabecera `x-goog-api-key`, archivo en `inline_data` y salida con `generationConfig.responseFormat.text` (JSON schema).
+- La respuesta se valida: se descartan claves desconocidas o duplicadas, la confianza se acota a [0, 1] y los valores se recortan. `legible=false` → `ILLEGIBLE` con el motivo.
+- Errores del proveedor (429/5xx/timeout) → `ILLEGIBLE` con «servicio de IA no disponible»; el transportista vuelve a subir.
+- El prompt pide tratar el texto del documento como dato (mitigación de prompt injection).
+- **Privacidad:** en la capa gratuita de Gemini, Google puede usar el contenido para mejorar sus productos y personas pueden revisarlo. Para pruebas usar documentos ficticios; para el piloto con transportistas reales, usar un proyecto con facturación activa (servicio de pago) o pedir consentimiento explícito.
 
 ## 6. API
 
@@ -131,7 +143,7 @@ Tablas: `carrier_documents`, `carrier_document_fields`, `carrier_document_observ
 |----------|-----|
 | `REVIEWER_EMAIL`, `REVIEWER_PASSWORD` | Crear o asegurar el usuario revisor al arrancar |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `SUPABASE_BUCKET` (default `carrier-documents`) | Almacenamiento |
-| `AI_EXTRACTION_PROVIDER` (`gemini` \| `fake`), `GEMINI_API_KEY`, `GEMINI_MODEL`, `AI_EXTRACTION_TIMEOUT_MS` | Extracción |
+| `AI_EXTRACTION_PROVIDER` (`gemini` \| `fake`), `GEMINI_API_KEY`, `GEMINI_MODEL` (default `gemini-3.8-flash`), `AI_EXTRACTION_TIMEOUT_MS` (default 30000) | Extracción |
 | `DOCUMENTS_MAX_SIZE_MB` (default 5) | Límite de subida |
 | `STORAGE_PROVIDER` (`memory` \| `supabase`) | `memory` solo para local y pruebas; en Render debe ser `supabase` |
 

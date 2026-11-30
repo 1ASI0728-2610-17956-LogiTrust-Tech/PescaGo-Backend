@@ -29,6 +29,8 @@ final class DocumentTestSupport {
     static final byte[] PNG_BYTES = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0};
     static final byte[] EXE_BYTES = {0x4D, 0x5A, (byte) 0x90, 0x00, 0x03, 0x00};
 
+    private static final java.util.concurrent.atomic.AtomicInteger PLATE_SEQUENCE = new java.util.concurrent.atomic.AtomicInteger();
+
     record CarrierAccount(String token, Long userId, Long carrierId) {
     }
 
@@ -68,7 +70,9 @@ final class DocumentTestSupport {
     }
 
     Long newVehicle(Long carrierId) {
-        var plate = "T" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+        // Peruvian format (ABC-123) so plate-format rules do not add noise; a counter keeps plates unique per JVM
+        int n = PLATE_SEQUENCE.getAndIncrement();
+        var plate = "D" + (char) ('A' + (n / 26000) % 26) + (char) ('A' + (n / 1000) % 26) + "-" + String.format("%03d", n % 1000);
         var vehicle = new Vehicle(new RegisterVehicleCommand(carrierId, plate, VehicleType.TRUCK,
                 new BigDecimal("1000.00"), null, true, VehicleAvailabilityStatus.AVAILABLE));
         return vehicleRepository.save(vehicle).getId();
