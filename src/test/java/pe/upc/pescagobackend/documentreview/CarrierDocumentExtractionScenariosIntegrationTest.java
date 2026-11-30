@@ -80,6 +80,20 @@ class CarrierDocumentExtractionScenariosIntegrationTest {
     }
 
     @Test
+    void unexpectedExtractorErrorIsRecordedAsIllegibleInsteadOfServerError() throws Exception {
+        when(extractionPort.extract(any(), any(), any()))
+                .thenThrow(new IllegalStateException("simulated client bug"));
+        var carrier = support.newCarrier();
+
+        mockMvc.perform(multipart(URL).file(pdf("licencia.pdf")).param("documentType", "DRIVER_LICENSE")
+                        .header("Authorization", "Bearer " + carrier.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("ILLEGIBLE"))
+                .andExpect(jsonPath("$.extraction.engine").value("unknown"))
+                .andExpect(jsonPath("$.extraction.error").value("No se pudo analizar el documento. Vuelve a subirlo más tarde."));
+    }
+
+    @Test
     void expiredSoatWithMatchingPlateOnlyReportsExpiry() throws Exception {
         var carrier = support.newCarrier();
         var vehicleId = support.newVehicle(carrier.carrierId());

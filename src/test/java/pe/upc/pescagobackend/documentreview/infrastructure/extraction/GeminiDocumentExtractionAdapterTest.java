@@ -11,6 +11,7 @@ import pe.upc.pescagobackend.documentreview.application.internal.outboundservice
 import pe.upc.pescagobackend.documentreview.domain.model.enums.DocumentType;
 import pe.upc.pescagobackend.documentreview.domain.model.valueobjects.ExtractedField;
 
+import java.net.SocketTimeoutException;
 import java.util.Base64;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -150,6 +151,51 @@ class GeminiDocumentExtractionAdapterTest {
                 .isInstanceOf(DocumentExtractionException.class)
                 .hasMessageContaining("429")
                 .hasMessageNotContaining("test-gemini-key");
+    }
+
+    @Test
+    void readTimeoutBecomesExtractionExceptionInsteadOfServerError() {
+        var adapter = adapter();
+        server.expect(requestTo(ENDPOINT)).andRespond(request -> {
+            throw new SocketTimeoutException("Read timed out");
+        });
+
+        assertThatThrownBy(() -> adapter.extract(DocumentType.SOAT, PDF, "application/pdf"))
+                .isInstanceOf(DocumentExtractionException.class)
+                .hasMessageContaining("tiempo de espera agotado");
+    }
+
+    @Test
+    void sendsLowThinkingLevelByDefault() throws Exception {
+        var adapter = adapter();
+        server.expect(requestTo(ENDPOINT))
+                .andExpect(jsonPath("$.generationConfig.thinkingConfig.thinkingLevel").value("LOW"))
+                .andRespond(withSuccess(candidate("""
+                        {"legible":true,"documentTypeMatches":true,"fields":[{"key":"plate","value":"ABC-123","confidence":0.9}]}
+                        """), MediaType.APPLICATION_JSON));
+
+        adapter.extract(DocumentType.SOAT, PDF, "application/pdf");
+        server.verify();
+    }
+
+    @Test
+    void blankThinkingLevelOmitsThinkingConfigAndInvalidOneFailsFast() throws Exception {
+        var builder = GeminiDocumentExtractionAdapter.applyAuthHeader(RestClient.builder(), "test-gemini-key");
+        var mock = MockRestServiceServer.bindTo(builder).build();
+        var adapter = new GeminiDocumentExtractionAdapter(builder.build(), MAPPER, "test-gemini-key",
+                "gemini-3.8-flash", "https://generativelanguage.googleapis.com", " ");
+        mock.expect(requestTo(ENDPOINT))
+                .andExpect(jsonPath("$.generationConfig.thinkingConfig").doesNotExist())
+                .andRespond(withSuccess(candidate("""
+                        {"legible":true,"documentTypeMatches":true,"fields":[{"key":"plate","value":"ABC-123","confidence":0.9}]}
+                        """), MediaType.APPLICATION_JSON));
+        adapter.extract(DocumentType.SOAT, PDF, "application/pdf");
+        mock.verify();
+
+        assertThatThrownBy(() -> new GeminiDocumentExtractionAdapter(RestClient.create(), MAPPER, "test-gemini-key",
+                "gemini-3.8-flash", "https://generativelanguage.googleapis.com", "turbo"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("GEMINI_THINKING_LEVEL");
     }
 
     @Test
