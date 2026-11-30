@@ -22,13 +22,16 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import pe.upc.pescagobackend.documentreview.application.internal.commandservices.CarrierDocumentCommandService;
 import pe.upc.pescagobackend.documentreview.application.internal.queryservices.CarrierDocumentQueryService;
+import pe.upc.pescagobackend.documentreview.application.internal.queryservices.DocumentReviewQueryService;
 import pe.upc.pescagobackend.documentreview.domain.model.commands.CorrectDocumentFieldsCommand;
 import pe.upc.pescagobackend.documentreview.domain.model.commands.SubmitCarrierDocumentCommand;
 import pe.upc.pescagobackend.documentreview.domain.model.enums.DocumentType;
 import pe.upc.pescagobackend.documentreview.interfaces.rest.resources.CarrierDocumentResource;
 import pe.upc.pescagobackend.documentreview.interfaces.rest.resources.CorrectDocumentFieldsResource;
+import pe.upc.pescagobackend.documentreview.interfaces.rest.resources.DocumentReviewEventResource;
 import pe.upc.pescagobackend.documentreview.interfaces.rest.resources.DocumentTypeResource;
 import pe.upc.pescagobackend.documentreview.interfaces.rest.transform.CarrierDocumentResourceFromEntityAssembler;
+import pe.upc.pescagobackend.documentreview.interfaces.rest.transform.DocumentReviewResourceAssembler;
 import pe.upc.pescagobackend.fleet.application.internal.services.FleetCarrierContextResolver;
 import pe.upc.pescagobackend.shared.domain.model.enums.Role;
 import pe.upc.pescagobackend.shared.infrastructure.security.AuthenticatedUser;
@@ -51,16 +54,19 @@ public class CarrierDocumentV2Controller {
     private final CarrierDocumentCommandService commandService;
     private final CarrierDocumentQueryService queryService;
     private final FleetCarrierContextResolver carrierContextResolver;
+    private final DocumentReviewQueryService reviewQueryService;
     private final Clock clock;
 
     public CarrierDocumentV2Controller(
             CarrierDocumentCommandService commandService,
             CarrierDocumentQueryService queryService,
-            FleetCarrierContextResolver carrierContextResolver
+            FleetCarrierContextResolver carrierContextResolver,
+            DocumentReviewQueryService reviewQueryService
     ) {
         this.commandService = commandService;
         this.queryService = queryService;
         this.carrierContextResolver = carrierContextResolver;
+        this.reviewQueryService = reviewQueryService;
         this.clock = pe.upc.pescagobackend.documentreview.application.internal.DocumentReviewTime.clock();
     }
 
@@ -115,6 +121,14 @@ public class CarrierDocumentV2Controller {
                 .header("X-Content-Type-Options", "nosniff")
                 .cacheControl(CacheControl.noStore())
                 .body(file.content());
+    }
+
+    @GetMapping("/{id}/history")
+    @Operation(summary = "Audit trail of a document (own document for carriers, any document for reviewers)")
+    public List<DocumentReviewEventResource> history(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable Long id) {
+        return reviewQueryService.history(id, carrierScope(user)).stream()
+                .map(DocumentReviewResourceAssembler::toResource)
+                .toList();
     }
 
     @PutMapping(value = "/{id}/fields", consumes = APPLICATION_JSON_VALUE)

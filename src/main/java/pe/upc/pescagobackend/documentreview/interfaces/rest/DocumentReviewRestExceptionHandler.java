@@ -9,6 +9,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import pe.upc.pescagobackend.documentreview.application.internal.outboundservices.storage.DocumentStorageException;
+import pe.upc.pescagobackend.documentreview.domain.exceptions.CarrierNotFoundException;
 import pe.upc.pescagobackend.documentreview.domain.exceptions.DocumentNotFoundException;
 import pe.upc.pescagobackend.documentreview.domain.exceptions.DocumentTooLargeException;
 import pe.upc.pescagobackend.documentreview.domain.exceptions.DocumentVehicleNotFoundException;
@@ -29,7 +30,7 @@ public class DocumentReviewRestExceptionHandler {
         return problem(HttpStatus.FORBIDDEN, "Forbidden", "Access denied");
     }
 
-    @ExceptionHandler({DocumentNotFoundException.class, DocumentVehicleNotFoundException.class})
+    @ExceptionHandler({DocumentNotFoundException.class, DocumentVehicleNotFoundException.class, CarrierNotFoundException.class})
     public ResponseEntity<ProblemDetail> handleNotFound(RuntimeException exception) {
         return problem(HttpStatus.NOT_FOUND, "Not Found", exception.getMessage());
     }

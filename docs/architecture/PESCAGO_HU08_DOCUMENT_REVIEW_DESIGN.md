@@ -125,9 +125,12 @@ Cualquier otra transición lanza `InvalidDocumentTransitionException` (HTTP 409)
 | GET | `/api/v2/documents/{id}` | CARRIER (propio) o REVIEWER | Detalle |
 | GET | `/api/v2/documents/{id}/file` | CARRIER (propio) o REVIEWER | Archivo (stream) |
 | PUT | `/api/v2/documents/{id}/fields` | CARRIER (propio) | Campos corregidos; recalcula las observaciones; `OBSERVED` pasa a `PENDING_REVIEW` |
-| GET | `/api/v2/review/documents?status=` | REVIEWER | Cola de revisión paginada |
+| GET | `/api/v2/review/documents?status=&page=&size=` | REVIEWER | Cola paginada (default `PENDING_REVIEW`, más antiguos primero, máx. 100 por página) con nombre del transportista y número de observaciones bloqueantes |
 | POST | `/api/v2/review/documents/{id}/decision` | REVIEWER | `{decision: APPROVED\|OBSERVED\|REJECTED, comment}` |
-| GET | `/api/v1/carriers/{id}/document-status` | público | Resumen sin archivos ni datos personales |
+| GET | `/api/v2/documents/{id}/history` | CARRIER (propio) o REVIEWER | Auditoría: acción, estados, rol del actor, fecha (sin ids de usuario) |
+| GET | `/api/v2/review/metrics?days=30` | REVIEWER | KPIs: pendientes, decisiones, tasa de aprobación, horas hasta la primera decisión, correcciones por documento |
+| GET | `/api/v1/carriers/{id}/document-status` | público | Resumen sin archivos ni datos personales (incluye aviso: no reemplaza certificación oficial) |
+| GET | `/api/v1/carriers/document-status?carrierIds=1,2,3` | público | Lo mismo para hasta 100 transportistas (pantalla de búsqueda HU-02) |
 
 Errores: 400 (validación), 403 (rol), 404 (no existe o es de otro transportista), 409 (transición inválida), 413 (archivo > 5 MB), 415 (los bytes no son PDF/JPG/PNG), 502 (falla de Supabase). Un archivo **ilegible** no es error HTTP: responde 201 con `status: ILLEGIBLE` y `extraction.error`, para que el frontend lo muestre (CA-3).
 
