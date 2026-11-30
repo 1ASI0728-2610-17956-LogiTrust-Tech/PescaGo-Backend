@@ -61,7 +61,7 @@ public class CarrierDocumentV2Controller {
         this.commandService = commandService;
         this.queryService = queryService;
         this.carrierContextResolver = carrierContextResolver;
-        this.clock = Clock.systemDefaultZone();
+        this.clock = pe.upc.pescagobackend.documentreview.application.internal.DocumentReviewTime.clock();
     }
 
     @GetMapping("/types")

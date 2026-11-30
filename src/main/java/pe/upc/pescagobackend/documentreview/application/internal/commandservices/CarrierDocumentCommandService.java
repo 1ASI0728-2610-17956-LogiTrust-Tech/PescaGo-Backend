@@ -4,10 +4,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import pe.upc.pescagobackend.carrier.infrastructure.persistence.jpa.repositories.CarrierRepository;
+import pe.upc.pescagobackend.documentreview.application.internal.DocumentReviewTime;
 import pe.upc.pescagobackend.documentreview.application.internal.files.DocumentContentTypeDetector;
 import pe.upc.pescagobackend.documentreview.application.internal.outboundservices.extraction.DocumentExtractionException;
 import pe.upc.pescagobackend.documentreview.application.internal.outboundservices.extraction.DocumentExtractionPort;
 import pe.upc.pescagobackend.documentreview.application.internal.outboundservices.storage.DocumentStoragePort;
+import pe.upc.pescagobackend.documentreview.application.internal.rules.DocumentRuleContext;
+import pe.upc.pescagobackend.documentreview.application.internal.rules.DocumentRuleContext.FieldValue;
 import pe.upc.pescagobackend.documentreview.application.internal.rules.DocumentRulesEngine;
 import pe.upc.pescagobackend.documentreview.domain.exceptions.DocumentNotFoundException;
 import pe.upc.pescagobackend.documentreview.domain.exceptions.DocumentTooLargeException;
@@ -17,7 +21,7 @@ import pe.upc.pescagobackend.documentreview.domain.model.commands.CorrectDocumen
 import pe.upc.pescagobackend.documentreview.domain.model.commands.SubmitCarrierDocumentCommand;
 import pe.upc.pescagobackend.documentreview.domain.model.commands.UploadCarrierDocumentCommand;
 import pe.upc.pescagobackend.documentreview.domain.model.enums.DocumentType;
-import pe.upc.pescagobackend.documentreview.domain.model.valueobjects.ExtractedField;
+import pe.upc.pescagobackend.documentreview.domain.model.enums.ObservationCode;
 import pe.upc.pescagobackend.documentreview.domain.model.valueobjects.ExtractionMetadata;
 import pe.upc.pescagobackend.documentreview.domain.model.valueobjects.StoredFile;
 import pe.upc.pescagobackend.documentreview.infrastructure.persistence.jpa.repositories.CarrierDocumentRepository;
@@ -25,7 +29,11 @@ import pe.upc.pescagobackend.fleet.infrastructure.persistence.jpa.repositories.V
 
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.HashMap;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Map;
@@ -46,14 +54,17 @@ public class CarrierDocumentCommandService {
 
     private final CarrierDocumentRepository documentRepository;
     private final VehicleRepository vehicleRepository;
+    private final CarrierRepository carrierRepository;
     private final DocumentStoragePort storage;
     private final DocumentExtractionPort extraction;
     private final DocumentRulesEngine rulesEngine;
     private final long maxSizeBytes;
+    private final Clock clock;
 
     public CarrierDocumentCommandService(
             CarrierDocumentRepository documentRepository,
             VehicleRepository vehicleRepository,
+            CarrierRepository carrierRepository,
             DocumentStoragePort storage,
             DocumentExtractionPort extraction,
             DocumentRulesEngine rulesEngine,
@@ -61,10 +72,12 @@ public class CarrierDocumentCommandService {
     ) {
         this.documentRepository = documentRepository;
         this.vehicleRepository = vehicleRepository;
+        this.carrierRepository = carrierRepository;
         this.storage = storage;
         this.extraction = extraction;
         this.rulesEngine = rulesEngine;
         this.maxSizeBytes = (long) maxSizeMb * 1024 * 1024;
+        this.clock = DocumentReviewTime.clock();
     }
 
     public CarrierDocument submit(SubmitCarrierDocumentCommand command) {
@@ -115,8 +128,10 @@ public class CarrierDocumentCommandService {
                 .filter(found -> found.belongsToCarrier(command.carrierId()))
                 .orElseThrow(DocumentNotFoundException::new);
 
-        var observations = rulesEngine.evaluate(
-                document.getDocumentType(), previewEffectiveValues(document, command.corrections()));
+        // A wrong document type can only be fixed by uploading the right file, not by editing fields.
+        boolean typeMatches = document.getObservations().stream()
+                .noneMatch(observation -> observation.getCode() == ObservationCode.WRONG_DOCUMENT_TYPE);
+        var observations = rulesEngine.evaluate(ruleContext(document, previewFields(document, command.corrections()), typeMatches));
         document.correctFields(command.actorUserId(), command.corrections(), observations);
         return documentRepository.save(document);
     }
@@ -127,11 +142,15 @@ public class CarrierDocumentCommandService {
         long started = System.nanoTime();
         try {
             var result = extraction.extract(document.getDocumentType(), content, contentType);
-            var observations = rulesEngine.evaluate(document.getDocumentType(), effectiveValues(result.fields()));
+            var fields = result.fields().stream()
+                    .map(field -> new FieldValue(field.getFieldKey(), field.effectiveValue(), field.getConfidence(), field.isCorrected()))
+                    .toList();
+            var observations = rulesEngine.evaluate(ruleContext(document, fields, result.documentTypeMatches()));
             document.recordExtractionSuccess(result.fields(), observations, result.metadata());
         } catch (DocumentExtractionException failure) {
             long elapsedMs = (System.nanoTime() - started) / 1_000_000;
-            log.warn("Document {} could not be read by {}: {}", document.getId(), failure.getEngine(), failure.getMessage());
+            // the reason may quote document content, so it goes to the document (visible to its owner), not to the logs
+            log.warn("Document {} could not be read by engine {}.", document.getId(), failure.getEngine());
             document.recordExtractionFailure(ExtractionMetadata.failure(
                     failure.getEngine(), failure.getModel(), elapsedMs, failure.getMessage()));
         }
@@ -185,31 +204,36 @@ public class CarrierDocumentCommandService {
         }
     }
 
-    private static Map<String, String> effectiveValues(Iterable<ExtractedField> fields) {
-        var values = new HashMap<String, String>();
-        fields.forEach(field -> values.put(field.getFieldKey(), field.effectiveValue()));
-        return values;
+    private DocumentRuleContext ruleContext(CarrierDocument document, List<FieldValue> fields, boolean typeMatches) {
+        String vehiclePlate = document.getVehicleId() == null ? null
+                : vehicleRepository.findByIdAndCarrierId(document.getVehicleId(), document.getCarrierId())
+                        .map(vehicle -> vehicle.getPlate())
+                        .orElse(null);
+        String carrierName = carrierRepository.findById(document.getCarrierId())
+                .map(carrier -> carrier.getName())
+                .orElse(null);
+        return new DocumentRuleContext(document.getDocumentType(), fields, vehiclePlate, carrierName, typeMatches,
+                LocalDate.now(clock));
     }
 
-    private static Map<String, String> previewEffectiveValues(CarrierDocument document, Map<String, String> corrections) {
-        var values = new HashMap<String, String>();
+    /** Fields as they will look after the corrections, so observations are computed on the final values. */
+    private static List<FieldValue> previewFields(CarrierDocument document, Map<String, String> corrections) {
+        var byKey = new LinkedHashMap<String, FieldValue>();
         for (var field : document.getFields()) {
-            values.put(field.getFieldKey(), field.getExtractedValue());
-            if (field.getCorrectedValue() != null) {
-                values.put(field.getFieldKey(), field.getCorrectedValue());
-            }
+            byKey.put(field.getFieldKey(),
+                    new FieldValue(field.getFieldKey(), field.effectiveValue(), field.getConfidence(), field.isCorrected()));
         }
         corrections.forEach((key, value) -> {
+            var existing = document.getFields().stream().filter(field -> field.getFieldKey().equals(key)).findFirst();
             if (value == null || value.isBlank()) {
-                // a blank correction removes the previous correction: fall back to the extracted value
-                document.getFields().stream()
-                        .filter(field -> field.getFieldKey().equals(key))
-                        .findFirst()
-                        .ifPresentOrElse(field -> values.put(key, field.getExtractedValue()), () -> values.remove(key));
+                // a blank correction removes the previous correction: back to the extracted value
+                existing.ifPresentOrElse(
+                        field -> byKey.put(key, new FieldValue(key, field.getExtractedValue(), field.getConfidence(), false)),
+                        () -> byKey.remove(key));
             } else {
-                values.put(key, value.trim());
+                byKey.put(key, new FieldValue(key, value.trim(), existing.map(f -> f.getConfidence()).orElse(null), true));
             }
         });
-        return values;
+        return new ArrayList<>(byKey.values());
     }
 }
