@@ -125,6 +125,30 @@ class ReviewerWorkflowV2IntegrationTest {
     }
 
     @Test
+    void newVersionTakesOlderOpenVersionOutOfTheQueue() throws Exception {
+        var carrier = support.newCarrier();
+        Long vehicleId = support.newVehicle(carrier.carrierId());
+        Long approved = upload(carrier, "SOAT", vehicleId);
+        // the fake extractor reads plate ABC-123, so approving needs a justification
+        decide(reviewerToken, approved, "APPROVED", "Placa verificada en la tarjeta de propiedad.").andExpect(status().isOk());
+        Long stale = upload(carrier, "SOAT", vehicleId);
+        Long observed = upload(carrier, "SOAT", vehicleId);
+        decide(reviewerToken, observed, "OBSERVED", "Sube la página completa.").andExpect(status().isOk());
+
+        Long latest = upload(carrier, "SOAT", vehicleId);
+
+        assertThat(queueIds("PENDING_REVIEW")).contains(latest).doesNotContain(stale, observed);
+        assertThat(queueIds("OBSERVED")).doesNotContain(observed);
+        assertThat(queueIds("SUPERSEDED")).contains(stale, observed);
+        assertThat(queueIds("APPROVED")).contains(approved);
+        decide(reviewerToken, stale, "APPROVED", null).andExpect(status().isConflict());
+        mockMvc.perform(get(DOCS + "/" + observed + "/history").header("Authorization", "Bearer " + carrier.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[-1:].action").value(org.hamcrest.Matchers.contains("SUPERSEDED")))
+                .andExpect(jsonPath("$[-1:].detail").value(org.hamcrest.Matchers.contains("replacedByVersion=4")));
+    }
+
+    @Test
     void queueRejectsInvalidPaging() throws Exception {
         mockMvc.perform(get(REVIEW + "/documents").param("size", "500").header("Authorization", "Bearer " + reviewerToken))
                 .andExpect(status().isBadRequest());

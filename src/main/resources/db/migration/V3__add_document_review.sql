@@ -42,7 +42,7 @@ CREATE TABLE carrier_documents (
     CONSTRAINT ck_carrier_documents_type CHECK (document_type IN
         ('SOAT', 'VEHICLE_REGISTRATION', 'DRIVER_LICENSE', 'SANITARY_CERTIFICATE')),
     CONSTRAINT ck_carrier_documents_status CHECK (status IN
-        ('UPLOADED', 'ILLEGIBLE', 'PENDING_REVIEW', 'OBSERVED', 'APPROVED', 'REJECTED')),
+        ('UPLOADED', 'ILLEGIBLE', 'PENDING_REVIEW', 'OBSERVED', 'APPROVED', 'REJECTED', 'SUPERSEDED')),
     CONSTRAINT ck_carrier_documents_version CHECK (document_version >= 1),
     CONSTRAINT ck_carrier_documents_size CHECK (size_bytes > 0)
 );

@@ -215,6 +215,27 @@ public class CarrierDocument extends AuditableAbstractAggregateRoot<CarrierDocum
         raise(action, previous, reviewerUserId, Role.REVIEWER, null, decidedAt);
     }
 
+    // ---------------------------------------------------------------- new version uploaded
+
+    /** Versions still waiting for someone (carrier or reviewer). Decided versions stay as they are: they are audit history. */
+    public static final Set<DocumentStatus> OPEN_STATUSES = Set.of(
+            DocumentStatus.UPLOADED, DocumentStatus.ILLEGIBLE, DocumentStatus.PENDING_REVIEW, DocumentStatus.OBSERVED);
+
+    /**
+     * The carrier uploaded a newer version of this same document (same type and vehicle). This version leaves
+     * the review queue, cannot be corrected or decided any more, and the audit trail says which version replaced it.
+     */
+    public void supersede(int replacementVersion, Long actorUserId) {
+        requireStatus(DocumentAction.SUPERSEDED, OPEN_STATUSES.toArray(DocumentStatus[]::new));
+        if (replacementVersion <= this.documentVersion) {
+            throw new IllegalArgumentException("A document can only be superseded by a newer version.");
+        }
+        var previous = this.status;
+        this.status = DocumentStatus.SUPERSEDED;
+        raise(DocumentAction.SUPERSEDED, previous, actorUserId, Role.CARRIER,
+                "replacedByVersion=" + replacementVersion, Instant.now());
+    }
+
     // ---------------------------------------------------------------- queries
 
     /** APPROVED documents whose expiry date has passed are reported as EXPIRED (not persisted). */

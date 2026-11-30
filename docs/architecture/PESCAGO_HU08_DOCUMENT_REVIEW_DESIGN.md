@@ -80,6 +80,9 @@ UPLOADED ─► (extracción) ─┬─► PENDING_REVIEW ─► (revisor) ─�
 | PENDING_REVIEW | rechazar (comentario obligatorio) | REVIEWER | REJECTED |
 | OBSERVED | corregir campos | CARRIER | PENDING_REVIEW |
 | APPROVED | `expiresAt` < hoy (se evalúa al consultar) | sistema | EXPIRED |
+| UPLOADED, ILLEGIBLE, PENDING_REVIEW, OBSERVED | el transportista sube una versión más nueva del mismo documento (tipo + vehículo) | CARRIER | SUPERSEDED |
+
+`SUPERSEDED` es final: la versión sale de la bandeja, no se puede corregir ni decidir y el historial registra `replacedByVersion=N`. Las versiones `APPROVED` y `REJECTED` no se reemplazan: son parte de la auditoría.
 
 Cualquier otra transición lanza `InvalidDocumentTransitionException` (HTTP 409).
 

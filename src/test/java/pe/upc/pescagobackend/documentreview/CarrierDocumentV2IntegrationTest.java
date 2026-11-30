@@ -208,7 +208,8 @@ class CarrierDocumentV2IntegrationTest {
                 .andExpect(jsonPath("$[0].documentVersion").value(2));
 
         mockMvc.perform(get(URL + "/me").param("includeHistory", "true").header("Authorization", "Bearer " + carrier.token()))
-                .andExpect(jsonPath("$", hasSize(2)));
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[1].status").value("SUPERSEDED"));
     }
 
     @Test

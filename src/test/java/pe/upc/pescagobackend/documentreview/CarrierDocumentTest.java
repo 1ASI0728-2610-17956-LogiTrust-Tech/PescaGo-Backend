@@ -195,6 +195,32 @@ class CarrierDocumentTest {
 
     // ------------------------------------------------------------------ helpers
 
+    @Test
+    void newerVersionSupersedesAnOpenVersion() {
+        var document = soat();
+        document.recordExtractionSuccess(soatFields("2027-03-31"), List.of(), engine());
+
+        document.supersede(2, 7L);
+
+        assertThat(document.getStatus()).isEqualTo(DocumentStatus.SUPERSEDED);
+        assertThatThrownBy(() -> document.decide(9L, ReviewDecisionType.APPROVED, null, NOW))
+                .isInstanceOf(InvalidDocumentTransitionException.class);
+        assertThatThrownBy(() -> document.correctFields(7L, Map.of("insurer", "Otra"), List.of()))
+                .isInstanceOf(InvalidDocumentTransitionException.class);
+    }
+
+    @Test
+    void decidedVersionsAreNeverSupersededAndOnlyNewerVersionsCanSupersede() {
+        var approved = soat();
+        approved.recordExtractionSuccess(soatFields("2027-03-31"), List.of(), engine());
+        approved.decide(9L, ReviewDecisionType.APPROVED, null, NOW);
+
+        assertThatThrownBy(() -> approved.supersede(2, 7L))
+                .isInstanceOf(InvalidDocumentTransitionException.class);
+        assertThatThrownBy(() -> soat().supersede(1, 7L))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     private static CarrierDocument soat() {
         return new CarrierDocument(command(DocumentType.SOAT, 5L));
     }

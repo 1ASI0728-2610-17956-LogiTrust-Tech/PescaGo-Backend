@@ -119,7 +119,27 @@ public class CarrierDocumentCommandService {
         }
 
         runExtraction(document, content, contentType);
-        return documentRepository.save(document);
+        var saved = documentRepository.save(document);
+        supersedeOlderOpenVersions(saved, command.actorUserId());
+        return saved;
+    }
+
+    /**
+     * Only the newest version of a document matters for review. Older versions that were still open
+     * (in review, observed or unreadable) are marked SUPERSEDED so the reviewer does not decide stale files.
+     */
+    private void supersedeOlderOpenVersions(CarrierDocument latest, Long actorUserId) {
+        var open = latest.getVehicleId() == null
+                ? documentRepository.findByCarrierIdAndDocumentTypeAndVehicleIdIsNullAndStatusIn(
+                        latest.getCarrierId(), latest.getDocumentType(), CarrierDocument.OPEN_STATUSES)
+                : documentRepository.findByCarrierIdAndDocumentTypeAndVehicleIdAndStatusIn(
+                        latest.getCarrierId(), latest.getDocumentType(), latest.getVehicleId(), CarrierDocument.OPEN_STATUSES);
+        for (var older : open) {
+            if (older.getDocumentVersion() < latest.getDocumentVersion()) {
+                older.supersede(latest.getDocumentVersion(), actorUserId);
+                documentRepository.save(older);
+            }
+        }
     }
 
     public CarrierDocument correctFields(CorrectDocumentFieldsCommand command) {
