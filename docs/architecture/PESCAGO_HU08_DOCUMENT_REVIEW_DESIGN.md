@@ -126,7 +126,8 @@ Cualquier otra transición lanza `InvalidDocumentTransitionException` (HTTP 409)
 | GET | `/api/v2/documents/{id}` | CARRIER (propio) o REVIEWER | Detalle |
 | GET | `/api/v2/documents/{id}/file` | CARRIER (propio) o REVIEWER | Archivo (stream) |
 | PUT | `/api/v2/documents/{id}/fields` | CARRIER (propio) | Campos corregidos; recalcula las observaciones; `OBSERVED` pasa a `PENDING_REVIEW` |
-| GET | `/api/v2/review/documents?status=&page=&size=` | REVIEWER | Cola paginada (default `PENDING_REVIEW`, más antiguos primero, máx. 100 por página) con nombre del transportista y número de observaciones bloqueantes |
+| GET | `/api/v2/review/documents?status=&page=&size=` | REVIEWER | Cola paginada (default `PENDING_REVIEW`, más antiguos primero, máx. 100 por página) con nombre del transportista, placa registrada del vehículo y número de observaciones bloqueantes |
+| GET | `/api/v2/review/documents/{id}` | REVIEWER | `{document, carrierName, vehiclePlate}`: detalle con el contexto que el revisor necesita para comparar |
 | POST | `/api/v2/review/documents/{id}/decision` | REVIEWER | `{decision: APPROVED\|OBSERVED\|REJECTED, comment}` |
 | GET | `/api/v2/documents/{id}/history` | CARRIER (propio) o REVIEWER | Auditoría: acción, estados, rol del actor, fecha (sin ids de usuario) |
 | GET | `/api/v2/review/metrics?days=30` | REVIEWER | KPIs: pendientes, decisiones, tasa de aprobación, horas hasta la primera decisión, correcciones por documento |

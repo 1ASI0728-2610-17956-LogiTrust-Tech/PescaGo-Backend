@@ -7,6 +7,7 @@ public record ReviewQueueItemResource(
         Long carrierId,
         String carrierName,
         Long vehicleId,
+        String vehiclePlate,
         String documentType,
         String status,
         int documentVersion,

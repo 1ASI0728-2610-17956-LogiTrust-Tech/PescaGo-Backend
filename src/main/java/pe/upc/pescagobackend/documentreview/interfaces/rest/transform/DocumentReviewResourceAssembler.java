@@ -16,12 +16,14 @@ public final class DocumentReviewResourceAssembler {
     private DocumentReviewResourceAssembler() {
     }
 
-    public static ReviewQueueItemResource toQueueItem(CarrierDocument document, String carrierName, LocalDate today) {
+    public static ReviewQueueItemResource toQueueItem(CarrierDocument document, String carrierName, String vehiclePlate,
+                                                      LocalDate today) {
         return new ReviewQueueItemResource(
                 document.getId(),
                 document.getCarrierId(),
                 carrierName,
                 document.getVehicleId(),
+                vehiclePlate,
                 document.getDocumentType().name(),
                 document.effectiveStatus(today).name(),
                 document.getDocumentVersion(),

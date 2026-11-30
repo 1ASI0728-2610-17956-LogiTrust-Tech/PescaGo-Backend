@@ -21,6 +21,7 @@ import pe.upc.pescagobackend.documentreview.domain.model.commands.SubmitReviewDe
 import pe.upc.pescagobackend.documentreview.domain.model.enums.DocumentStatus;
 import pe.upc.pescagobackend.documentreview.interfaces.rest.resources.CarrierDocumentResource;
 import pe.upc.pescagobackend.documentreview.interfaces.rest.resources.PageResource;
+import pe.upc.pescagobackend.documentreview.interfaces.rest.resources.ReviewDocumentResource;
 import pe.upc.pescagobackend.documentreview.interfaces.rest.resources.ReviewQueueItemResource;
 import pe.upc.pescagobackend.documentreview.interfaces.rest.resources.SubmitReviewDecisionResource;
 import pe.upc.pescagobackend.documentreview.interfaces.rest.transform.CarrierDocumentResourceFromEntityAssembler;
@@ -30,6 +31,7 @@ import pe.upc.pescagobackend.shared.infrastructure.security.AuthenticatedUser;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.List;
 
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
@@ -59,11 +61,26 @@ public class DocumentReviewV2Controller {
         requireReviewer(user);
         var result = queryService.queue(status, page, size);
         var names = queryService.carrierNames(result.getContent().stream().map(CarrierDocument::getCarrierId).toList());
+        var plates = queryService.vehiclePlates(result.getContent().stream().map(CarrierDocument::getVehicleId).toList());
         var today = LocalDate.now(clock);
         var items = result.getContent().stream()
-                .map(document -> DocumentReviewResourceAssembler.toQueueItem(document, names.get(document.getCarrierId()), today))
+                .map(document -> DocumentReviewResourceAssembler.toQueueItem(document, names.get(document.getCarrierId()),
+                        document.getVehicleId() == null ? null : plates.get(document.getVehicleId()), today))
                 .toList();
         return new PageResource<>(items, result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages());
+    }
+
+    @GetMapping("/documents/{id}")
+    @Operation(summary = "Document with carrier name and registered vehicle plate, for the reviewer screen")
+    public ReviewDocumentResource document(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable Long id) {
+        requireReviewer(user);
+        var document = queryService.documentForReview(id);
+        var carrierName = queryService.carrierNames(List.of(document.getCarrierId())).get(document.getCarrierId());
+        var vehiclePlate = document.getVehicleId() == null
+                ? null
+                : queryService.vehiclePlates(List.of(document.getVehicleId())).get(document.getVehicleId());
+        return new ReviewDocumentResource(
+                CarrierDocumentResourceFromEntityAssembler.toResource(document, LocalDate.now(clock)), carrierName, vehiclePlate);
     }
 
     @PostMapping(value = "/documents/{id}/decision", consumes = APPLICATION_JSON_VALUE)
