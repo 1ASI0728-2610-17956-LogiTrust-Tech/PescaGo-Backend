@@ -117,7 +117,7 @@ Cualquier otra transición lanza `InvalidDocumentTransitionException` (HTTP 409)
 | POST | `/api/v2/review/documents/{id}/decision` | REVIEWER | `{decision: APPROVED\|OBSERVED\|REJECTED, comment}` |
 | GET | `/api/v1/carriers/{id}/document-status` | público | Resumen sin archivos ni datos personales |
 
-Errores: 400 (validación), 403 (rol u otro propietario), 404, 409 (transición inválida), 413 (archivo > 5 MB), 415 (tipo no permitido), 422 (archivo ilegible), 502 (falla del proveedor de IA, que se registra como `ILLEGIBLE` con el detalle).
+Errores: 400 (validación), 403 (rol), 404 (no existe o es de otro transportista), 409 (transición inválida), 413 (archivo > 5 MB), 415 (los bytes no son PDF/JPG/PNG), 502 (falla de Supabase). Un archivo **ilegible** no es error HTTP: responde 201 con `status: ILLEGIBLE` y `extraction.error`, para que el frontend lo muestre (CA-3).
 
 ## 7. Persistencia (Flyway `V3__add_document_review.sql`)
 
@@ -133,6 +133,7 @@ Tablas: `carrier_documents`, `carrier_document_fields`, `carrier_document_observ
 | `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `SUPABASE_BUCKET` (default `carrier-documents`) | Almacenamiento |
 | `AI_EXTRACTION_PROVIDER` (`gemini` \| `fake`), `GEMINI_API_KEY`, `GEMINI_MODEL`, `AI_EXTRACTION_TIMEOUT_MS` | Extracción |
 | `DOCUMENTS_MAX_SIZE_MB` (default 5) | Límite de subida |
+| `STORAGE_PROVIDER` (`memory` \| `supabase`) | `memory` solo para local y pruebas; en Render debe ser `supabase` |
 
 `spring.servlet.multipart.max-file-size` se alinea con `DOCUMENTS_MAX_SIZE_MB`. Los logs nunca incluyen el contenido del archivo ni los valores extraídos (criterio «sin datos privados en logs», 5.10).
 
