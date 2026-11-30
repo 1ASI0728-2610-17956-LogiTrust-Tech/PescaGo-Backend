@@ -15,6 +15,7 @@ public final class RoleCompatibilityMapper {
             case "carrier" -> Role.CARRIER;
             case "entrepreneur" -> Role.ENTREPRENEUR;
             case "admin" -> Role.ADMIN;
+            case "reviewer" -> Role.REVIEWER;
             default -> Role.LEGACY_USER;
         };
     }
